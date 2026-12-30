@@ -102,3 +102,7 @@ jobs:
 
       - name: Profile picker helper tests
         run: node settings-ui/profiles.test.mjs
+      - name: Quick replies tests
+        run: node src-tauri/resources/quick-replies.test.mjs
+      - name: Preview UI tests
+        run: node settings-ui/preview.test.mjs
