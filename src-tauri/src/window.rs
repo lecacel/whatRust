@@ -161,8 +161,11 @@ macro_rules! account_webview {
                 sound_on($app, &$label),
                 media_volume(crate::settings::load($app).notification_volume),
                 media_volume(crate::settings::load($app).call_volume),
-                crate::workmode::effective(&crate::settings::load($app))
-                    && crate::settings::load($app).work_blur
+                crate::workmode::blur_for_label(
+                    &crate::settings::load($app),
+                    &crate::accounts::load($app),
+                    &$label
+                )
             ))
             .initialization_script(include_str!("../resources/integration.js"))
             .initialization_script(BRIDGE_JS)

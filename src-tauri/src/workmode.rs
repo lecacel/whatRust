@@ -68,15 +68,23 @@ pub fn may_notify(s: &Settings, accounts: &crate::accounts::AccountsFile, label:
     crate::accounts::is_work_label(accounts, label)
 }
 
+/// Whether the work-mode privacy blur applies to this account window.
+/// Only accounts marked as work blur; personal accounts stay clear even
+/// while work mode is on.
+pub fn blur_for_label(s: &Settings, accounts: &crate::accounts::AccountsFile, label: &str) -> bool {
+    effective(s) && s.work_blur && crate::accounts::is_work_label(accounts, label)
+}
+
 /// Push the current effective state into every account page (blur overlay),
 /// the notification tones, the tray menu and the in-page state broadcast.
 pub fn apply_effects(app: &AppHandle) {
     let s = crate::settings::load(app);
     let on = effective(&s);
     APPLIED.store(on, Ordering::SeqCst);
-    let blur = on && s.work_blur;
+    let accounts = crate::accounts::load(app);
     for (label, view) in app.webviews() {
         if crate::accounts::id_from_label(&label).is_some() {
+            let blur = blur_for_label(&s, &accounts, &label);
             let _ = view.eval(format!(
                 "window.__whatrustPrivacy&&window.__whatrustPrivacy.setWorkBlur&&window.__whatrustPrivacy.setWorkBlur({blur})"
             ));
@@ -198,5 +206,25 @@ mod tests {
             &f,
             &crate::accounts::window_label(&other.id)
         ));
+    }
+
+    #[test]
+    fn work_blur_only_applies_to_work_accounts() {
+        let mut f = crate::accounts::AccountsFile::default();
+        let other = crate::accounts::add(&mut f, "Pribadi");
+        let mut s = Settings::default();
+        s.work_mode_manual = true;
+        assert!(s.work_blur);
+        // Nobody marked as work yet: nothing blurs.
+        assert!(!blur_for_label(&s, &f, "wa-default"));
+        crate::accounts::set_work(&mut f, "default", true).unwrap();
+        assert!(blur_for_label(&s, &f, "wa-default"));
+        assert!(!blur_for_label(
+            &s,
+            &f,
+            &crate::accounts::window_label(&other.id)
+        ));
+        s.work_mode_manual = false;
+        assert!(!blur_for_label(&s, &f, "wa-default"));
     }
 }
