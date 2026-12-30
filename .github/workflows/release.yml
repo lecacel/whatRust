@@ -128,6 +128,35 @@ jobs:
           prerelease: false
           args: ${{ matrix.args }}
 
+      # Use the same binary as the installers. No release token in the packaging step.
+      - name: Package Windows portable ZIP
+        if: matrix.platform == 'windows-latest'
+        id: portable
+        shell: pwsh
+        run: |
+          $arch = '${{ matrix.target && 'arm64' || 'x64' }}'
+          $exe = 'src-tauri/target/${{ matrix.target && format('{0}/', matrix.target) || '' }}release/whatrust.exe'
+          $zip = ./scripts/package-portable.ps1 -Arch $arch -Exe $exe -OutputDir $env:RUNNER_TEMP
+          "zip=$zip" >> $env:GITHUB_OUTPUT
+
+      - name: Upload Windows portable ZIP to draft
+        if: matrix.platform == 'windows-latest' && env.RELEASE_TAG != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PORTABLE_ZIP: ${{ steps.portable.outputs.zip }}
+        run: gh release upload $env:RELEASE_TAG $env:PORTABLE_ZIP --clobber
+
+      - name: Keep portable ZIP (build-only runs)
+        if: matrix.platform == 'windows-latest' && env.RELEASE_TAG == ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-portable-${{ matrix.target && 'arm64' || 'x64' }}
+          path: ${{ steps.portable.outputs.zip }}
+          retention-days: 14
+          if-no-files-found: error
+
       # Issue #145: ship an x64 offline NSIS installer that embeds the WebView2
       # Evergreen Standalone Installer alongside the default online setup.
       # Reuses the already-built release binary via `tauri bundle`.
