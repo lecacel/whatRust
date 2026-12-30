@@ -300,6 +300,8 @@ struct BackupAccount {
     id: String,
     name: String,
     order: u32,
+    #[serde(default)]
+    work: bool,
 }
 const BACKUP_APP: &str = "whatRust";
 const BACKUP_MAX_BYTES: u64 = 1 << 20;
@@ -377,6 +379,7 @@ pub async fn export_backup(window: tauri::Webview, app: tauri::AppHandle) -> Res
                 id: a.id.clone(),
                 name: a.name.clone(),
                 order: a.order,
+                work: a.work,
             })
             .collect(),
         startup_account: f.startup_account.clone(),
@@ -458,6 +461,7 @@ fn merge_backup(
             }
             continue;
         };
+        let _ = accounts::set_work(f, &id, a.work);
         if !order.contains(&id) {
             order.push(id);
         }
@@ -864,6 +868,8 @@ pub struct AccountView {
     pub photo: Option<String>,
     /// Whether this account may raise OS notifications and play alert tones.
     pub notifications: bool,
+    /// Marked as a work account for work mode (Gregory fork).
+    pub work: bool,
 }
 
 fn account_views(app: &tauri::AppHandle) -> Vec<AccountView> {
@@ -886,6 +892,7 @@ fn account_views(app: &tauri::AppHandle) -> Vec<AccountView> {
             is_default: accounts::startup_account(&f).is_some_and(|startup| startup.id == a.id),
             photo: crate::accountphoto::data_url(app, &a.id),
             notifications: a.notifications,
+            work: a.work,
         })
         .collect();
     views.sort_by_key(|v| v.order);
@@ -1052,6 +1059,7 @@ pub async fn add_account(
         detached: false,
         photo: None,
         notifications: true,
+        work: false,
     })
 }
 
@@ -1093,6 +1101,13 @@ pub async fn remove_account(
     }
     accounts::delete_profile(&app, &removed.id);
     crate::accountphoto::clear(&app, &removed.id);
+    // Its reminders go with it (Gregory fork).
+    {
+        let _rguard = crate::reminders::lock_mutations();
+        let mut rf = crate::reminders::load(&app);
+        rf.reminders.retain(|r| r.account_id != removed.id);
+        let _ = crate::reminders::save(&app, &rf);
+    }
 
     // If the removed account was the active one, point at a surviving account
     // so toggle/show don't target a window that no longer exists. (On Windows
@@ -1483,6 +1498,198 @@ pub fn reset_app_lock(
     Ok(())
 }
 
+// ---------------------------------------------------------------------------
+// Gregory fork: quick replies, reminders, work mode.
+// ---------------------------------------------------------------------------
+
+/// Quick-reply templates for the composer script. Read-only, WhatsApp page
+/// only, and only while unlocked. The templates are the user's own text.
+#[tauri::command]
+pub fn quick_replies(
+    window: tauri::Webview,
+    app: tauri::AppHandle,
+) -> Result<Vec<crate::settings::QuickReply>, String> {
+    crate::integration::remote(&window)?;
+    lock::require_unlocked(&app)?;
+    Ok(crate::settings::load(&app).quick_replies)
+}
+
+/// Create a reminder from the open chat. The account is derived from the
+/// calling webview's label, never from page arguments; only the chat title
+/// the user explicitly asked to remember is stored.
+#[tauri::command]
+pub fn create_reminder(
+    window: tauri::Webview,
+    app: tauri::AppHandle,
+    chat_title: String,
+    note: String,
+    due_unix: i64,
+) -> Result<crate::reminders::Reminder, String> {
+    crate::integration::remote(&window)?;
+    lock::require_unlocked(&app)?;
+    let account_id = accounts::id_from_label(window.label())
+        .ok_or_else(|| "forbidden".to_string())?
+        .to_string();
+    let _guard = crate::reminders::lock_mutations();
+    let mut f = crate::reminders::load(&app);
+    let reminder = crate::reminders::add(
+        &mut f,
+        &account_id,
+        &chat_title,
+        &note,
+        due_unix,
+        crate::reminders::now_unix(),
+    )?;
+    crate::reminders::save(&app, &f).map_err(|e| e.to_string())?;
+    Ok(reminder)
+}
+
+/// Create a reminder by hand from Settings (any account, typed chat name).
+#[tauri::command]
+pub fn add_reminder(
+    window: tauri::Webview,
+    app: tauri::AppHandle,
+    account_id: String,
+    chat_title: String,
+    note: String,
+    due_unix: i64,
+) -> Result<crate::reminders::Reminder, String> {
+    if is_remote(&window) {
+        return Err("forbidden".into());
+    }
+    lock::require_unlocked(&app)?;
+    if !accounts::load(&app)
+        .accounts
+        .iter()
+        .any(|a| a.id == account_id)
+    {
+        return Err(tr("Conta não encontrada").into());
+    }
+    let _guard = crate::reminders::lock_mutations();
+    let mut f = crate::reminders::load(&app);
+    let reminder = crate::reminders::add(
+        &mut f,
+        &account_id,
+        &chat_title,
+        &note,
+        due_unix,
+        crate::reminders::now_unix(),
+    )?;
+    crate::reminders::save(&app, &f).map_err(|e| e.to_string())?;
+    Ok(reminder)
+}
+
+#[tauri::command]
+pub fn list_reminders(
+    window: tauri::Webview,
+    app: tauri::AppHandle,
+) -> Result<Vec<crate::reminders::Reminder>, String> {
+    if is_remote(&window) {
+        return Err("forbidden".into());
+    }
+    lock::require_unlocked(&app)?;
+    let mut list = crate::reminders::load(&app).reminders;
+    list.sort_by_key(|r| r.due_unix);
+    Ok(list)
+}
+
+#[tauri::command]
+pub fn delete_reminder(
+    window: tauri::Webview,
+    app: tauri::AppHandle,
+    id: String,
+) -> Result<(), String> {
+    if is_remote(&window) {
+        return Err("forbidden".into());
+    }
+    lock::require_unlocked(&app)?;
+    let _guard = crate::reminders::lock_mutations();
+    let mut f = crate::reminders::load(&app);
+    if !crate::reminders::remove(&mut f, &id) {
+        return Err(tr("Lembrete não encontrado.").into());
+    }
+    crate::reminders::save(&app, &f).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn snooze_reminder(
+    window: tauri::Webview,
+    app: tauri::AppHandle,
+    id: String,
+    due_unix: i64,
+) -> Result<(), String> {
+    if is_remote(&window) {
+        return Err("forbidden".into());
+    }
+    lock::require_unlocked(&app)?;
+    let _guard = crate::reminders::lock_mutations();
+    let mut f = crate::reminders::load(&app);
+    crate::reminders::snooze(&mut f, &id, due_unix, crate::reminders::now_unix())?;
+    crate::reminders::save(&app, &f).map_err(|e| e.to_string())
+}
+
+/// Mark/unmark an account as a work account (work mode).
+#[tauri::command]
+pub async fn set_account_work(
+    window: tauri::Webview,
+    app: tauri::AppHandle,
+    id: String,
+    on: bool,
+) -> Result<(), String> {
+    if is_remote(&window) {
+        return Err("forbidden".into());
+    }
+    lock::require_unlocked(&app)?;
+    let _guard = accounts::lock_mutations();
+    let mut f = accounts::load(&app);
+    accounts::set_work(&mut f, &id, on)?;
+    accounts::save(&app, &f).map_err(|e| e.to_string())?;
+    crate::workmode::apply_effects(&app);
+    Ok(())
+}
+
+#[derive(Debug, Serialize)]
+pub struct WorkModeView {
+    pub effective: bool,
+    pub manual: bool,
+    pub scheduled: bool,
+    pub any_work_account: bool,
+    pub lock_active: bool,
+}
+
+#[tauri::command]
+pub fn get_work_mode(
+    window: tauri::Webview,
+    app: tauri::AppHandle,
+) -> Result<WorkModeView, String> {
+    if is_remote(&window) {
+        return Err("forbidden".into());
+    }
+    lock::require_unlocked(&app)?;
+    let s = crate::settings::load(&app);
+    Ok(WorkModeView {
+        effective: crate::workmode::effective(&s),
+        manual: s.work_mode_manual,
+        scheduled: crate::workmode::effective(&s) && !s.work_mode_manual,
+        any_work_account: accounts::load(&app).accounts.iter().any(|a| a.work),
+        lock_active: applock::load(&app).is_active(),
+    })
+}
+
+/// Toggle work mode by hand from Settings. Returns the effective state.
+#[tauri::command]
+pub fn set_work_mode(
+    window: tauri::Webview,
+    app: tauri::AppHandle,
+    on: bool,
+) -> Result<bool, String> {
+    if is_remote(&window) {
+        return Err("forbidden".into());
+    }
+    lock::require_unlocked(&app)?;
+    Ok(crate::workmode::set_manual(&app, on))
+}
+
 #[cfg(test)]
 mod tests {
     /// Sync commands run on the main thread, where `AppHandle::restart()` skips
@@ -1527,16 +1734,19 @@ mod tests {
                     id: "acct-9".into(),
                     name: "Work".into(),
                     order: 0,
+                    work: false,
                 },
                 BackupAccount {
                     id: "default".into(),
                     name: "  Home  ".into(),
                     order: 1,
+                    work: false,
                 },
                 BackupAccount {
                     id: "x".into(),
                     name: "   ".into(),
                     order: 2,
+                    work: false,
                 },
             ],
             startup_account: Some("default".into()),

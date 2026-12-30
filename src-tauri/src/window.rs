@@ -157,13 +157,19 @@ macro_rules! account_webview {
             // bridge.js mutes WhatsApp's own alert tones and reads this before
             // the page's sound modules create their Audio elements.
             .initialization_script(format!(
-                "window.__whatrustSound={};window.__whatrustSoundVolume={};window.__whatrustCallVolume={};",
+                "window.__whatrustSound={};window.__whatrustSoundVolume={};window.__whatrustCallVolume={};window.__whatrustWorkBlur={};",
                 sound_on($app, &$label),
                 media_volume(crate::settings::load($app).notification_volume),
-                media_volume(crate::settings::load($app).call_volume)
+                media_volume(crate::settings::load($app).call_volume),
+                crate::workmode::effective(&crate::settings::load($app))
+                    && crate::settings::load($app).work_blur
             ))
             .initialization_script(include_str!("../resources/integration.js"))
             .initialization_script(BRIDGE_JS)
+            // Quick replies (Gregory fork): `/shortcut` fills a template into
+            // the composer; it never sends. Templates come from the
+            // `quick_replies` command, fetched lazily by the script.
+            .initialization_script(include_str!("../resources/quick-replies.js"))
             // Opt-in: block only automatic page chimes, not native OS notifications.
             .initialization_script(if crate::settings::load($app).suppress_web_notification_sounds {
                 include_str!("../resources/suppress-web-notification-sounds.js")
@@ -272,6 +278,40 @@ macro_rules! account_webview {
                             if let Some(dir) = &custom_dir {
                                 crate::downloads::place_in(dir, destination);
                             }
+                            // Tidy downloads (Gregory fork): regroup into
+                            // date/type/account subfolders, never overwriting.
+                            let tidy_settings = crate::settings::load(app);
+                            if tidy_settings.tidy_downloads {
+                                if let Some(name) = destination
+                                    .file_name()
+                                    .map(|n| n.to_string_lossy().into_owned())
+                                {
+                                    let base = custom_dir
+                                        .clone()
+                                        .or_else(|| app.path().download_dir().ok())
+                                        .unwrap_or_else(std::env::temp_dir);
+                                    let account_name = crate::accounts::load(app)
+                                        .accounts
+                                        .iter()
+                                        .find(|a| {
+                                            Some(a.id.as_str())
+                                                == crate::accounts::id_from_label(webview.label())
+                                        })
+                                        .map(|a| a.name.clone())
+                                        .unwrap_or_else(|| "WhatsApp".into());
+                                    let dir = crate::downloads::tidy_dir(
+                                        &base,
+                                        &tidy_settings.tidy_pattern,
+                                        &account_name,
+                                        &name,
+                                        &crate::downloads::today_folder(),
+                                    );
+                                    if std::fs::create_dir_all(&dir).is_ok() {
+                                        *destination =
+                                            crate::downloads::unique_destination(&dir, &name);
+                                    }
+                                }
+                            }
                         }
                         #[cfg(windows)]
                         downloads.requested_staged(url.as_str(), destination);
@@ -307,7 +347,7 @@ macro_rules! account_webview {
                                     std::thread::spawn(move || {
                                         let app = webview.app_handle().clone();
                                         let staged = crate::downloads::add_sniffed_extension(staged);
-                                        let chosen = save_staged_download(&app, &staged, owner);
+                                        let chosen = save_staged_download(&app, &staged, owner, webview.label());
                                         if chosen.is_none() {
                                             crate::dlog::log("download: save dialog cancelled");
                                             crate::downloads::discard_staged(&staged);
@@ -457,7 +497,47 @@ fn save_staged_download(
     app: &AppHandle,
     staged: &std::path::Path,
     owner: Option<isize>,
+    account_label: &str,
 ) -> Option<std::path::PathBuf> {
+    // Tidy downloads (Gregory fork): opt-in automatic filing into
+    // date/type/account subfolders instead of the Save As dialog. Any
+    // failure falls back to the dialog below, never to a lost file.
+    let tidy = crate::settings::load(app);
+    if tidy.tidy_downloads {
+        let name = staged
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("download")
+            .to_string();
+        let base = crate::downloads::configured_dir(tidy.download_dir.as_deref())
+            .or_else(|| app.path().download_dir().ok());
+        if let Some(base) = base {
+            let account_name = crate::accounts::load(app)
+                .accounts
+                .iter()
+                .find(|a| Some(a.id.as_str()) == crate::accounts::id_from_label(account_label))
+                .map(|a| a.name.clone())
+                .unwrap_or_else(|| "WhatsApp".into());
+            let dir = crate::downloads::tidy_dir(
+                &base,
+                &tidy.tidy_pattern,
+                &account_name,
+                &name,
+                &crate::downloads::today_folder(),
+            );
+            match crate::downloads::move_new_file(staged, &dir, &name) {
+                Ok(path) => {
+                    crate::downloads::discard_staged(staged);
+                    return Some(path);
+                }
+                Err(e) => {
+                    crate::dlog::log(&format!(
+                        "download: tidy filing failed, asking instead: {e}"
+                    ));
+                }
+            }
+        }
+    }
     let suggested = staged
         .file_name()
         .and_then(|n| n.to_str())
@@ -542,7 +622,7 @@ pub(crate) fn build_account_window(
         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
             if crate::settings::load(&app_handle).close_to_tray {
                 let lc = crate::applock::load(&app_handle);
-                if lc.should_lock_on_hide() {
+                if lc.should_lock_on_hide() || crate::workmode::lock_on_hide(&app_handle) {
                     crate::lock::lock_on_hide(&app_handle);
                 } else if let Some(w) = app_handle.get_webview_window(&label_for_close) {
                     let _ = w.hide();
@@ -934,8 +1014,10 @@ pub fn apply_zoom_all(app: &AppHandle, zoom: f64) {
 /// Whether WhatsApp's alert tones may play in this account's page: the global
 /// Notification sound setting and the account's own Notifications switch.
 fn sound_on(app: &AppHandle, label: &str) -> bool {
-    crate::settings::load(app).notification_sound
+    let s = crate::settings::load(app);
+    s.notification_sound
         && accounts::notifications_on(&accounts::load(app), label)
+        && crate::workmode::may_notify(&s, &accounts::load(app), label)
 }
 
 /// A volume in percent as the page's media elements take it: 0 to 1.
@@ -950,8 +1032,15 @@ fn media_volume(percent: u32) -> f64 {
 pub fn apply_notification_sound(app: &AppHandle, settings: &crate::settings::Settings) {
     let level = media_volume(settings.notification_volume);
     let calls = media_volume(settings.call_volume);
-    for a in accounts::load(app).accounts {
-        let on = settings.notification_sound && a.notifications;
+    let accounts_file = accounts::load(app);
+    for a in &accounts_file.accounts {
+        let on = settings.notification_sound
+            && a.notifications
+            && crate::workmode::may_notify(
+                settings,
+                &accounts_file,
+                &accounts::window_label(&a.id),
+            );
         if let Some(v) = app.get_webview(&accounts::window_label(&a.id)) {
             let _ = v.eval(format!(
                 "window.__whatrustSetNotificationSound&&window.__whatrustSetNotificationSound({on},{level},{calls});"

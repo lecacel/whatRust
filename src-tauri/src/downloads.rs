@@ -165,6 +165,7 @@ pub fn toast_js(done: Option<(u64, &Path)>) -> String {
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_else(|| "download".into()),
             "canOpen": !is_risky(path),
+            "canPreview": crate::preview::is_previewable(path),
         }),
         None => serde_json::json!({ "ok": false }),
     };
@@ -832,6 +833,170 @@ pub fn discard_staged(path: &Path) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Tidy downloads (Gregory fork): opt-in subfolders per date/type/account.
+// ---------------------------------------------------------------------------
+
+/// Folder name for a file type, in Gregory's language. Retail spreadsheets
+/// get their own folder; everything unknown lands in "Lainnya" (other).
+pub fn tidy_category(file_name: &str) -> &'static str {
+    let ext = file_name
+        .rsplit('.')
+        .next()
+        .filter(|e| e.len() < file_name.len())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "xls" | "xlsx" | "xlsm" | "csv" | "ods" => "Excel",
+        "doc" | "docx" | "pdf" | "txt" | "md" | "rtf" | "odt" | "ppt" | "pptx" | "odp" => "Dokumen",
+        "jpg" | "jpeg" | "png" | "gif" | "webp" | "bmp" | "heic" | "heif" | "avif" | "tif"
+        | "tiff" | "svg" => "Gambar",
+        "mp4" | "m4v" | "mov" | "mkv" | "webm" | "avi" | "3gp" => "Video",
+        "mp3" | "m4a" | "aac" | "ogg" | "oga" | "opus" | "wav" | "flac" | "amr" => "Audio",
+        "zip" | "7z" | "rar" | "gz" | "tar" => "ZIP",
+        _ => "Lainnya",
+    }
+}
+
+/// A folder-safe version of an account name: no path separators or Windows
+/// reserved characters/names, never empty.
+pub fn tidy_folder_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .filter(|&c| {
+            !c.is_control() && !matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_end_matches(['.', ' ']);
+    let reserved = matches!(
+        trimmed.to_ascii_uppercase().as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    );
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." || reserved {
+        "WhatsApp".to_string()
+    } else {
+        trimmed.chars().take(80).collect()
+    }
+}
+
+/// The tidy subfolder under `base` for one download. `date` is YYYY-MM-DD
+/// local; `pattern` comes from settings (sanitised there).
+pub fn tidy_dir(
+    base: &Path,
+    pattern: &str,
+    account_name: &str,
+    file_name: &str,
+    date: &str,
+) -> PathBuf {
+    let category = tidy_category(file_name);
+    match pattern {
+        "account-date-type" => base
+            .join(tidy_folder_name(account_name))
+            .join(date)
+            .join(category),
+        "type" => base.join(category),
+        "date" => base.join(date),
+        _ => base.join(date).join(category),
+    }
+}
+
+/// `dir/name`, or `dir/name (1).ext`, `(2)`, ... — never an existing file.
+/// The counter goes before the last extension, so `LDO.1.DES.xls` becomes
+/// `LDO.1.DES (1).xls`.
+pub fn unique_destination(dir: &Path, name: &str) -> PathBuf {
+    let candidate = dir.join(name);
+    if !candidate.exists() {
+        return candidate;
+    }
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() => (stem.to_string(), format!(".{ext}")),
+        _ => (name.to_string(), String::new()),
+    };
+    let mut counter = 1;
+    loop {
+        let candidate = dir.join(format!("{stem} ({counter}){ext}"));
+        if !candidate.exists() {
+            return candidate;
+        }
+        counter += 1;
+    }
+}
+
+/// Move `from` into `dir` under `name`, never overwriting: the destination
+/// is claimed with create-new semantics, retrying the next counter name if
+/// another download won the race. Returns the final path.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn move_new_file(from: &Path, dir: &Path, name: &str) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    for _ in 0..1000 {
+        let dest = unique_destination(dir, name);
+        // Claim the name first so a racing download cannot take it, then
+        // replace our empty claim with the real bytes.
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&dest)
+        {
+            Ok(claim) => {
+                drop(claim);
+                let moved = std::fs::rename(from, &dest).or_else(|_| {
+                    let mut src = std::fs::File::open(from)?;
+                    let mut dst = std::fs::OpenOptions::new()
+                        .write(true)
+                        .truncate(true)
+                        .open(&dest)?;
+                    std::io::copy(&mut src, &mut dst)?;
+                    dst.sync_all()?;
+                    drop(dst);
+                    drop(src);
+                    std::fs::remove_file(from)
+                });
+                match moved {
+                    Ok(()) => return Ok(dest),
+                    Err(e) => {
+                        let _ = std::fs::remove_file(&dest);
+                        return Err(e);
+                    }
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "no free file name",
+    ))
+}
+
+/// Today's local date as YYYY-MM-DD for tidy folders.
+pub fn today_folder() -> String {
+    use chrono::Datelike;
+    let now = chrono::Local::now();
+    format!("{:04}-{:02}-{:02}", now.year(), now.month(), now.day())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1439,5 +1604,47 @@ mod tests {
         assert!(is_zip(Path::new("/dl/media.zip")));
         assert!(!is_zip(Path::new("/dl/media.7z")));
         assert!(!is_zip(Path::new("/dl/zip")));
+    }
+
+    #[test]
+    fn tidy_categories_and_patterns() {
+        assert_eq!(tidy_category("LDO 1 DES.xls"), "Excel");
+        assert_eq!(tidy_category("report.XLSX"), "Excel");
+        assert_eq!(tidy_category("surat.pdf"), "Dokumen");
+        assert_eq!(tidy_category("foto.jpg"), "Gambar");
+        assert_eq!(tidy_category("arsip.zip"), "ZIP");
+        assert_eq!(tidy_category("tanpa-ekstensi"), "Lainnya");
+        let base = Path::new("/dl");
+        assert_eq!(
+            tidy_dir(base, "date-type", "Kerja", "a.xlsx", "2026-12-30"),
+            base.join("2026-12-30").join("Excel")
+        );
+        assert_eq!(
+            tidy_dir(
+                base,
+                "account-date-type",
+                "Kerja/Retail",
+                "a.xlsx",
+                "2026-12-30"
+            ),
+            base.join("KerjaRetail").join("2026-12-30").join("Excel")
+        );
+        assert_eq!(tidy_folder_name("CON"), "WhatsApp");
+        assert_eq!(tidy_folder_name("  "), "WhatsApp");
+    }
+
+    #[test]
+    fn tidy_move_never_overwrites() {
+        let dir = std::env::temp_dir().join(format!("whatrust-tidy-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("LDO.1.DES.xls"), b"lama").unwrap();
+        let src = dir.join("staged.xls");
+        std::fs::write(&src, b"baru").unwrap();
+        let dest = move_new_file(&src, &dir, "LDO.1.DES.xls").unwrap();
+        assert_eq!(dest.file_name().unwrap(), "LDO.1.DES (1).xls");
+        assert_eq!(std::fs::read(dir.join("LDO.1.DES.xls")).unwrap(), b"lama");
+        assert_eq!(std::fs::read(&dest).unwrap(), b"baru");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

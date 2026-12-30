@@ -1,6 +1,30 @@
 use crate::i18n::trf;
 use serde::{Deserialize, Serialize};
 
+/// One quick-reply template (Gregory fork): typing `/shortcut` in the
+/// WhatsApp composer fills `body` into the message box. It never sends.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct QuickReply {
+    pub shortcut: String,
+    pub body: String,
+}
+
+/// The retail templates a fresh install (or an upgrade from a build without
+/// quick replies) starts with. Deleting every template stores an empty list,
+/// which stays empty.
+pub fn default_quick_replies() -> Vec<QuickReply> {
+    [
+        ("laporan", "Selamat malam, file update retail tanggal {tanggal} sudah saya kirim. Mohon dicek, terima kasih."),
+        ("cutoff", "Info cut-off: periode cut-off berjalan sesuai jadwal. File tracking cut-off akan dikirim setelah data lengkap."),
+        ("tunggu", "Mohon tunggu sebentar, data sedang saya cek dulu supaya tidak ada yang keliru."),
+        ("selesai", "Selesai, semua file sudah terkirim lengkap. Terima kasih."),
+    ]
+    .into_iter()
+    .map(|(shortcut, body)| QuickReply { shortcut: shortcut.into(), body: body.into() })
+    .collect()
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -120,6 +144,30 @@ pub struct Settings {
     pub quiet_hours: bool,
     pub quiet_start: String,
     pub quiet_end: String,
+    /// Quick-reply templates for the composer (Gregory fork). See QuickReply.
+    pub quick_replies: Vec<QuickReply>,
+    /// Save downloads into tidy subfolders instead of asking every time
+    /// (Gregory fork). Off by default; the pattern picks the layout.
+    pub tidy_downloads: bool,
+    /// `date-type` (default), `account-date-type`, `type` or `date`.
+    pub tidy_pattern: String,
+    /// Work mode switched on by hand (Gregory fork). The schedule below can
+    /// also turn it on; the effective state is manual OR scheduled.
+    pub work_mode_manual: bool,
+    pub work_schedule_enabled: bool,
+    pub work_start: String,
+    pub work_end: String,
+    /// Weekdays the schedule applies to, 1 = Monday .. 7 = Sunday.
+    pub work_days: Vec<u32>,
+    /// While work mode is on, only accounts marked as work accounts notify.
+    pub work_notify_only: bool,
+    /// While work mode is on, force the privacy blur overlay on.
+    pub work_blur: bool,
+    /// While work mode is on, lock on hide-to-tray (needs an app-lock password).
+    pub work_lock_on_hide: bool,
+    /// Global shortcut toggling work mode. Off by default, like the blur one.
+    pub work_hotkey_enabled: bool,
+    pub work_hotkey: String,
 }
 
 impl Default for Settings {
@@ -167,6 +215,19 @@ impl Default for Settings {
             quiet_hours: false,
             quiet_start: "22:00".to_string(),
             quiet_end: "08:00".to_string(),
+            quick_replies: default_quick_replies(),
+            tidy_downloads: false,
+            tidy_pattern: "date-type".to_string(),
+            work_mode_manual: false,
+            work_schedule_enabled: false,
+            work_start: "08:00".to_string(),
+            work_end: "17:00".to_string(),
+            work_days: vec![1, 2, 3, 4, 5, 6],
+            work_notify_only: true,
+            work_blur: true,
+            work_lock_on_hide: true,
+            work_hotkey_enabled: false,
+            work_hotkey: "CmdOrCtrl+Shift+K".to_string(),
         }
     }
 }
@@ -202,6 +263,19 @@ pub fn is_blur_shortcut(s: &Settings, pressed: &tauri_plugin_global_shortcut::Sh
     s.blur_hotkey_enabled
         && !same_shortcut(&s.blur_hotkey, &s.hotkey)
         && s.blur_hotkey
+            .trim()
+            .parse::<tauri_plugin_global_shortcut::Shortcut>()
+            .is_ok_and(|b| &b == pressed)
+}
+
+/// Is `pressed` the work-mode shortcut (enabled, valid, and distinct from
+/// both the show/hide and blur shortcuts, which win ties)?
+#[cfg(desktop)]
+pub fn is_work_shortcut(s: &Settings, pressed: &tauri_plugin_global_shortcut::Shortcut) -> bool {
+    s.work_hotkey_enabled
+        && !same_shortcut(&s.work_hotkey, &s.hotkey)
+        && !(s.blur_hotkey_enabled && same_shortcut(&s.work_hotkey, &s.blur_hotkey))
+        && s.work_hotkey
             .trim()
             .parse::<tauri_plugin_global_shortcut::Shortcut>()
             .is_ok_and(|b| &b == pressed)
@@ -315,6 +389,41 @@ pub fn sanitize_zoom(zoom: f64) -> f64 {
     }
 }
 
+/// Normalise quick-reply templates from the settings file or UI: shortcut
+/// lower-cased without the leading slash, only [a-z0-9_-] (max 32 chars),
+/// first of a duplicate wins, body trimmed (max 4000 chars), empties dropped,
+/// at most 100 templates.
+pub fn sanitize_quick_replies(list: Vec<QuickReply>) -> Vec<QuickReply> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for item in list {
+        let shortcut: String = item
+            .shortcut
+            .trim()
+            .trim_start_matches('/')
+            .to_ascii_lowercase()
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+            .take(32)
+            .collect();
+        let body: String = item
+            .body
+            .replace("\r\n", "\n")
+            .trim()
+            .chars()
+            .take(4000)
+            .collect();
+        if shortcut.is_empty() || body.is_empty() || !seen.insert(shortcut.clone()) {
+            continue;
+        }
+        out.push(QuickReply { shortcut, body });
+        if out.len() >= 100 {
+            break;
+        }
+    }
+    out
+}
+
 impl Settings {
     /// Repair values an older or hand-edited settings.json can carry.
     pub fn sanitized(mut self) -> Self {
@@ -336,6 +445,22 @@ impl Settings {
         if parse_hhmm(&self.quiet_end).is_none() {
             self.quiet_end = "08:00".into();
         }
+        self.quick_replies = sanitize_quick_replies(self.quick_replies);
+        if !matches!(
+            self.tidy_pattern.as_str(),
+            "date-type" | "account-date-type" | "type" | "date"
+        ) {
+            self.tidy_pattern = "date-type".into();
+        }
+        if parse_hhmm(&self.work_start).is_none() {
+            self.work_start = "08:00".into();
+        }
+        if parse_hhmm(&self.work_end).is_none() {
+            self.work_end = "17:00".into();
+        }
+        self.work_days.retain(|d| (1..=7).contains(d));
+        self.work_days.sort_unstable();
+        self.work_days.dedup();
         // Menu-bar-only mode needs WKWebView's inactive-scheduling policy
         // (macOS 14+). Dropping the flag here means a settings file or an
         // older build can never leave the app in a mode it cannot sustain.
@@ -460,6 +585,9 @@ pub fn apply(app: &AppHandle, s: &Settings) -> Option<String> {
         refresh_unread_display(app);
     }
     crate::window::apply_notification_sound(app, s);
+    // Work mode overlay (Gregory fork): blur/sound/tray follow the effective
+    // state whenever settings change. apply_effects reads settings fresh.
+    crate::workmode::apply_effects(app);
     crate::appicon::apply(app, s.custom_icon, false);
     crate::decorations::apply_all(app, &s.title_bar);
     crate::theme::apply(app, &s.theme);
@@ -570,6 +698,21 @@ pub fn apply(app: &AppHandle, s: &Settings) -> Option<String> {
                     &[&s.blur_hotkey],
                 ));
             } else if let Err(e) = gs.register(s.blur_hotkey.as_str()) {
+                warnings.push(trf(
+                    "Não foi possível registrar o atalho (ele pode estar em uso): {0}",
+                    &[&e],
+                ));
+            }
+        }
+        if s.work_hotkey_enabled && !s.work_hotkey.trim().is_empty() {
+            if same_shortcut(&s.work_hotkey, &s.hotkey)
+                || (s.blur_hotkey_enabled && same_shortcut(&s.work_hotkey, &s.blur_hotkey))
+            {
+                warnings.push(trf(
+                    "O atalho do modo trabalho não pode ser igual a outro atalho: {0}",
+                    &[&s.work_hotkey],
+                ));
+            } else if let Err(e) = gs.register(s.work_hotkey.as_str()) {
                 warnings.push(trf(
                     "Não foi possível registrar o atalho (ele pode estar em uso): {0}",
                     &[&e],

@@ -31,6 +31,9 @@ fn main() {
             "switch_account",
             "zoom_step",
             "paste_clipboard",
+            "quick_replies",
+            "create_reminder",
+            "preview_download",
             // settings window
             "get_settings",
             "set_settings",
@@ -66,6 +69,21 @@ fn main() {
             "get_issues",
             "open_issue",
             "open_new_issue",
+            "add_reminder",
+            "list_reminders",
+            "delete_reminder",
+            "snooze_reminder",
+            "set_account_work",
+            "get_work_mode",
+            "set_work_mode",
+            "pick_preview_file",
+            // preview window
+            "get_preview_data",
+            "open_preview_external",
+            "reveal_preview_file",
+            "open_preview_link",
+            "extract_preview_zip",
+            "close_preview",
             // settings window and lock screen
             "get_lock_status",
             // lock screen

@@ -1,6 +1,30 @@
 (function () {
   "use strict";
-  function L(pt, en, tr) { return window.__WR_LANG === "tr" && tr !== undefined ? tr : window.__WR_LANG === "en" ? en : pt; }
+  function L(pt, en, tr, id) { return window.__WR_LANG === "id" && id !== undefined ? id : window.__WR_LANG === "tr" && tr !== undefined ? tr : window.__WR_LANG === "en" ? en : pt; }
+  // Reminder for the open chat (Gregory fork). Reads the chat title only on
+  // this explicit click; the account is derived in Rust from the webview.
+  function remindChat(){
+    var titleEl=document.querySelector("#main header span[dir='auto']");
+    var title=titleEl?titleEl.textContent.trim():"";
+    if(!title){alert(L("Abra uma conversa primeiro.","Open a chat first.",undefined,"Buka chat dulu."));return;}
+    var choice=prompt(L("Lembrete para: ","Reminder for: ",undefined,"Pengingat untuk: ")+title+"\n1 = "+L("daqui a 1 hora","in 1 hour",undefined,"1 jam lagi")+"\n2 = "+L("hoje à noite (19:00)","tonight (19:00)",undefined,"nanti malam (19.00)")+"\n3 = "+L("amanhã de manhã (08:00)","tomorrow morning (08:00)",undefined,"besok pagi (08.00)")+"\n4 = "+L("horário personalizado","custom time",undefined,"jam sendiri"),"1");
+    if(choice===null)return;
+    var due=new Date();
+    if(choice.trim()==="1"){due=new Date(Date.now()+3600*1000);}
+    else if(choice.trim()==="2"){due.setHours(19,0,0,0);if(due.getTime()<=Date.now())due.setDate(due.getDate()+1);}
+    else if(choice.trim()==="3"){due.setDate(due.getDate()+1);due.setHours(8,0,0,0);}
+    else if(choice.trim()==="4"){
+      var text=prompt(L("Data e hora (AAAA-MM-DD HH:MM):","Date and time (YYYY-MM-DD HH:MM):",undefined,"Tanggal dan jam (YYYY-MM-DD HH:MM):"),"");
+      if(text===null)return;
+      due=new Date(text.trim().replace(" ","T"));
+      if(isNaN(due.getTime())||due.getTime()<=Date.now()){alert(L("Horário inválido.","Invalid time.",undefined,"Jam tidak valid."));return;}
+    }else return;
+    var note=prompt(L("Nota (opcional):","Note (optional):",undefined,"Catatan (boleh kosong):"),"");
+    if(note===null)return;
+    call("create_reminder",{chatTitle:title,note:note,dueUnix:Math.floor(due.getTime()/1000)}).then(function(r){
+      alert(r?L("Lembrete salvo.","Reminder saved.",undefined,"Pengingat tersimpan."):L("Não foi possível salvar o lembrete.","Could not save the reminder.",undefined,"Pengingat gagal disimpan."));
+    });
+  }
   if (!(window.__WHATRUST_WINDOWS__ || window.__WHATRUST_SINGLE__) || location.origin !== "https://web.whatsapp.com") return;
   var state = { accounts: [], current_id: "", native_notifications: false };
   var misses = 0, host, root, menu, gear, accountButton, accountName, accountBadge, status, lastReport = "", observer, scheduled, resizeObserver, resizeTarget, themeObserver;
@@ -23,6 +47,7 @@
     menu.replaceChildren();
     var title=document.createElement("h2");title.textContent=L("Suas contas","Your accounts","Hesaplarınız");menu.appendChild(title);
     state.accounts.forEach(function(a){var b=button(a.name+(a.unread?" · "+a.unread+L(" conversas não lidas"," unread chats"," okunmamış sohbet"):""),function(){menu.close();call("switch_account",{id:a.id});});b.setAttribute("aria-current",String(a.id===state.current_id));b.dataset.item=a.id;menu.appendChild(b);});
+    var remind=button(L("Lembrar desta conversa","Remind me about this chat",undefined,"Ingatkan chat ini"),function(){menu.close();remindChat();});remind.dataset.item="remind";menu.appendChild(remind);
     var manage=button(L("Gerenciar contas e configurações","Manage accounts and settings","Hesapları ve ayarları yönet"),openPanel);manage.dataset.item="manage";menu.appendChild(manage);
     var close=button(L("Fechar","Close","Kapat"),function(){menu.close();});close.dataset.item="close";menu.appendChild(close);
     status=document.createElement("p");status.setAttribute("role","status");status.textContent=own?L("Conta atual: ","Current account: ","Geçerli hesap: ")+own.name:L("Escolha uma conta","Choose an account","Bir hesap seçin");menu.appendChild(status);

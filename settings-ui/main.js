@@ -1,6 +1,6 @@
 const invoke = window.__TAURI__.core.invoke;
 const LANGS = ["pt-BR", "en", "es", "ar", "id", "tr"];
-const BOOLS = ["close_to_tray", "start_minimized", "autostart", "notifications", "notification_sound", "suppress_web_notification_sounds", "hotkey_enabled", "blur_hotkey_enabled", "menu_bar_icon", "menubar_only", "hide_dock_icon", "notify_when_focused", "notify_active_chat", "respect_muted", "quiet_hours", "single_window", "auto_update_check", "auto_update_install", "hide_app_banner", "page_overlays", "sidebar_resize", "show_unread_counts", "show_profile_picker", "auto_extract_zips"];
+const BOOLS = ["close_to_tray", "start_minimized", "autostart", "notifications", "notification_sound", "suppress_web_notification_sounds", "hotkey_enabled", "blur_hotkey_enabled", "menu_bar_icon", "menubar_only", "hide_dock_icon", "notify_when_focused", "notify_active_chat", "respect_muted", "quiet_hours", "single_window", "auto_update_check", "auto_update_install", "hide_app_banner", "page_overlays", "sidebar_resize", "show_unread_counts", "show_profile_picker", "auto_extract_zips", "tidy_downloads", "work_schedule_enabled", "work_notify_only", "work_blur", "work_lock_on_hide", "work_hotkey_enabled"];
 const ZOOM_DEFAULT = 1;
 const SINGLE_WINDOW_SUBTITLE = "Uma janela com um seletor de contas; as contas ocultas continuam conectadas. Requer reiniciar o whatRust.";
 
@@ -247,6 +247,15 @@ async function load() {
   for (const id of VOLUMES) document.getElementById(id).value = s[id] ?? 100;
   showVolumes();
   showIcon(!!s.custom_icon);
+  document.getElementById("tidy_pattern").value = s.tidy_pattern || "date-type";
+  document.getElementById("work_start").value = s.work_start || "08:00";
+  document.getElementById("work_end").value = s.work_end || "17:00";
+  document.getElementById("work_hotkey").value = window.HotkeyFmt.toDisplay(s.work_hotkey || "CmdOrCtrl+Shift+K");
+  const workDays = new Set(s.work_days || [1,2,3,4,5,6]);
+  for (const el of document.querySelectorAll(".work-day")) el.checked = workDays.has(Number(el.value));
+  renderQuickReplies(s.quick_replies || []);
+  refreshWorkMode();
+  loadReminders();
   loadProxy(s);
 }
 
@@ -310,6 +319,12 @@ async function save() {
   s.sleep_idle_hours = parseInt(document.getElementById("sleep_idle_hours").value, 10) || 0;
   s.quiet_start = document.getElementById("quiet_start").value || "22:00";
   s.quiet_end = document.getElementById("quiet_end").value || "08:00";
+  s.tidy_pattern = document.getElementById("tidy_pattern").value || "date-type";
+  s.work_start = document.getElementById("work_start").value || "08:00";
+  s.work_end = document.getElementById("work_end").value || "17:00";
+  s.work_hotkey = window.HotkeyFmt.fromDisplay(document.getElementById("work_hotkey").value.trim()) || "CmdOrCtrl+Shift+K";
+  s.work_days = [...document.querySelectorAll(".work-day:checked")].map((el) => Number(el.value));
+  s.quick_replies = collectQuickReplies();
   if (proxySupported) {
     s.proxy_mode = document.getElementById("proxy_mode").value;
     s.proxy_host = document.getElementById("proxy_host").value.trim();
@@ -375,6 +390,7 @@ function accountMenu(a, accounts, anchor) {
     ...( /Win/.test(navigator.platform || navigator.userAgent) ? [[a.detached ? "Reintegrar à janela" : "Abrir em janela separada", () => accountAction(() => invoke(a.detached?"attach_account":"detach_account",{id:a.id}))]] : []),
     ["Usar ao iniciar",()=>accountAction(()=>invoke("set_default_account",{id:a.id}))],
     [a.notifications===false?"Ativar notificações desta conta":"Desativar notificações desta conta",()=>accountAction(()=>invoke("set_account_notifications",{id:a.id,on:a.notifications===false}))],
+    [a.work?"Desmarcar conta de trabalho":"Marcar como conta de trabalho",()=>accountAction(()=>invoke("set_account_work",{id:a.id,on:!a.work}))],
     ["Alterar foto",()=>pickAccountPhoto(a.id)],
     ...(a.photo?[["Remover foto",()=>accountAction(()=>invoke("remove_account_photo",{id:a.id}))]]:[]),
     ["Renomear",async()=>{const name=await Dlg.prompt("",{title:"Renomear conta",value:a.name,okLabel:"Renomear",requiredMessage:"Informe um nome."});if(name!==null&&name!==a.name)await accountAction(()=>invoke("rename_account",{id:a.id,name}));}],
@@ -469,6 +485,8 @@ async function loadAccounts() {
   try {
     const accounts = await invoke("list_accounts");
     renderAccounts(accounts);
+    const sel = document.getElementById("rem_account");
+    if (sel) { sel.replaceChildren(); for (const a of accounts) { const o = document.createElement("option"); o.value = a.id; o.textContent = a.name; sel.appendChild(o); } }
   } catch (e) {
     document.getElementById('accounts-note').textContent = t('Não foi possível carregar as contas: {0}', [String(e)]);
   }
@@ -625,6 +643,100 @@ function setIssuesTab(state) {
   else renderIssues();
 }
 
+
+// --- Productivity (Gregory fork): work mode, quick replies, reminders ---
+function prodNote(msg) { const n = document.getElementById("prod_note"); if (n) n.textContent = msg || ""; }
+async function refreshWorkMode() {
+  try {
+    const w = await invoke("get_work_mode");
+    const status = document.getElementById("work_mode_status");
+    const btn = document.getElementById("work_mode_toggle");
+    if (!status || !btn) return;
+    status.textContent = w.effective
+      ? (w.scheduled ? t("Ligado pelo horário") : t("Ligado"))
+      : t("Desligado");
+    if (w.effective && !w.any_work_account) status.textContent += " — " + t("nenhuma conta de trabalho marcada");
+    if (w.effective && !w.lock_active) status.textContent += " — " + t("sem senha de bloqueio, o bloqueio ao ocultar não funciona");
+    btn.textContent = w.manual ? t("Desligar modo trabalho") : t("Ligar modo trabalho");
+    btn.dataset.manual = w.manual ? "1" : "";
+  } catch (e) { /* settings may open before state is ready */ }
+}
+function renderQuickReplies(list) {
+  const box = document.getElementById("qr_list");
+  if (!box) return;
+  box.replaceChildren();
+  for (const qr of list) box.appendChild(quickReplyRow(qr.shortcut || "", qr.body || ""));
+}
+function quickReplyRow(shortcut, body) {
+  const row = document.createElement("div"); row.className = "row qr-row";
+  const sc = document.createElement("input"); sc.type = "text"; sc.className = "qr-shortcut";
+  sc.placeholder = "/laporan"; sc.value = shortcut ? "/" + shortcut : ""; sc.setAttribute("aria-label", t("Atalho da resposta rápida"));
+  const bd = document.createElement("input"); bd.type = "text"; bd.className = "qr-body";
+  bd.placeholder = t("Texto da resposta rápida"); bd.value = body; bd.setAttribute("aria-label", t("Texto da resposta rápida"));
+  const del = document.createElement("button"); del.type = "button"; del.className = "secondary"; del.textContent = t("Excluir");
+  del.onclick = () => row.remove();
+  row.append(sc, bd, del);
+  return row;
+}
+function collectQuickReplies() {
+  return [...document.querySelectorAll(".qr-row")].map((row) => ({
+    shortcut: row.querySelector(".qr-shortcut").value.trim().replace(/^\//, ""),
+    body: row.querySelector(".qr-body").value,
+  })).filter((qr) => qr.shortcut && qr.body.trim());
+}
+async function loadReminders() {
+  const box = document.getElementById("rem_list");
+  if (!box) return;
+  try {
+    const list = await invoke("list_reminders");
+    box.replaceChildren();
+    if (!list.length) { const r = document.createElement("div"); r.className = "row"; r.textContent = t("Nenhum lembrete."); box.appendChild(r); return; }
+    for (const r of list) {
+      const row = document.createElement("div"); row.className = "row";
+      const text = document.createElement("span"); text.className = "row-text";
+      const title = document.createElement("span"); title.className = "row-title"; title.textContent = r.chat_title;
+      const sub = document.createElement("span"); sub.className = "row-subtitle";
+      sub.textContent = new Date(r.due_unix * 1000).toLocaleString(I18n.locale()) + (r.note ? " — " + r.note : "") + (r.fired_unix ? " (" + t("já avisado") + ")" : "");
+      text.append(title, sub);
+      const snooze = document.createElement("button"); snooze.type = "button"; snooze.className = "secondary"; snooze.textContent = t("Adiar 1 hora");
+      snooze.onclick = async () => { try { await invoke("snooze_reminder", { id: r.id, dueUnix: Math.floor(Date.now() / 1000) + 3600 }); loadReminders(); } catch (e) { prodNote(String(e)); } };
+      const del = document.createElement("button"); del.type = "button"; del.className = "secondary"; del.textContent = t("Excluir");
+      del.onclick = async () => { try { await invoke("delete_reminder", { id: r.id }); loadReminders(); } catch (e) { prodNote(String(e)); } };
+      row.append(text, snooze, del);
+      box.appendChild(row);
+    }
+  } catch (e) { prodNote(String(e)); }
+}
+function wireProductivity() {
+  document.getElementById("work_mode_toggle").addEventListener("click", async (e) => {
+    try { await invoke("set_work_mode", { on: !e.currentTarget.dataset.manual }); refreshWorkMode(); }
+    catch (err) { prodNote(String(err)); }
+  });
+  document.getElementById("record_work_hotkey").addEventListener("click", () => toggleRecording("work_hotkey", "record_work_hotkey"));
+  document.getElementById("pick_preview").addEventListener("click", async () => {
+    try { await invoke("pick_preview_file"); } catch (e) { prodNote(String(e)); }
+  });
+  document.getElementById("qr_add").addEventListener("click", () => {
+    document.getElementById("qr_list").appendChild(quickReplyRow("", ""));
+  });
+  document.getElementById("rem_add").addEventListener("click", async () => {
+    const when = document.getElementById("rem_when").value;
+    const due = when ? Math.floor(new Date(when).getTime() / 1000) : 0;
+    try {
+      await invoke("add_reminder", {
+        accountId: document.getElementById("rem_account").value,
+        chatTitle: document.getElementById("rem_chat").value,
+        note: document.getElementById("rem_note").value,
+        dueUnix: due,
+      });
+      document.getElementById("rem_chat").value = "";
+      document.getElementById("rem_note").value = "";
+      prodNote(t("Lembrete salvo."));
+      loadReminders();
+    } catch (e) { prodNote(String(e)); }
+  });
+}
+
 window.addEventListener("DOMContentLoaded", () => {
   // The macOS rows stay hidden until load() knows the platform.
   document.getElementById("menubar_only").addEventListener("change", syncMenuBarIconRow);
@@ -633,6 +745,7 @@ window.addEventListener("DOMContentLoaded", () => {
   loadAccounts();
   loadLock();
   wireLock();
+  wireProductivity();
   document.getElementById("save").addEventListener("click", save);
   document.getElementById("relaunch").addEventListener("click", async () => {
     try { await invoke("restart_app"); } catch (e) { flash(String(e), 6000); }

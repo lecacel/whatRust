@@ -378,8 +378,10 @@ pub fn from_event(
     let id = event_id();
     let r = app.state::<Recent>();
     // Per-account switch (issues #118, #103). Tests from Settings still show.
+    let accounts_file = crate::accounts::load(app);
     let account_off = (source != Source::Test
-        && !crate::accounts::notifications_on(&crate::accounts::load(app), label))
+        && (!crate::accounts::notifications_on(&accounts_file, label)
+            || !crate::workmode::may_notify(&s, &accounts_file, label)))
     .then_some("account_notifications_disabled");
     if let Some(reason) = account_off.or_else(|| {
         suppression(

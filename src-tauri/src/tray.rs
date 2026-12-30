@@ -17,7 +17,7 @@ use crate::accounts::{self, UnreadMap};
 use crate::i18n::{tr, trf};
 use tauri::{
     image::Image,
-    menu::{MenuBuilder, MenuItemBuilder},
+    menu::{CheckMenuItemBuilder, MenuBuilder, MenuItemBuilder},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Manager,
 };
@@ -139,6 +139,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
                     }
                 }
                 "lock" => crate::lock::lock_now(app),
+                "work-mode" => {
+                    crate::workmode::toggle(app);
+                }
                 "quit" => {
                     // Restore panel geometry before window state is saved.
                     #[cfg(target_os = "macos")]
@@ -240,8 +243,16 @@ fn rebuild_menu_now(app: &AppHandle) {
         return;
     };
 
+    let work_on = crate::workmode::effective(&crate::settings::load(app));
+    let Ok(work_item) = CheckMenuItemBuilder::with_id("work-mode", tr("Modo trabalho"))
+        .checked(work_on)
+        .build(app)
+    else {
+        return;
+    };
     let mut tail = builder
         .separator()
+        .item(&work_item)
         .item(&accounts_item)
         .item(&settings)
         .item(&reload);

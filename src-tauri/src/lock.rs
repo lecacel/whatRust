@@ -92,6 +92,7 @@ pub fn should_hide(label: &str) -> bool {
     label != "lock"
         && (label.starts_with("wa-")
             || label == "settings"
+            || label == "preview"
             || label == "main"
             || label.starts_with("detached-"))
 }

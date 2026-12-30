@@ -67,6 +67,8 @@ node --test src-tauri/resources/media-audio.test.mjs
 node settings-ui/notes.test.mjs
 node --test tests/suppress-web-notification-sounds.test.js
 node settings-ui/profiles.test.mjs
+node src-tauri/resources/quick-replies.test.mjs
+node settings-ui/preview.test.mjs
 ```
 
 Things that often fail only on the other operating systems:

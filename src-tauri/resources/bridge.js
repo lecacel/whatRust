@@ -2,7 +2,7 @@
   "use strict";
   if (window.location.origin !== "https://web.whatsapp.com") return;
   // Interface language, injected by Rust and re-set live on a language change.
-  function L(pt, en, tr) { return window.__WR_LANG === "tr" && tr !== undefined ? tr : window.__WR_LANG === "en" ? en : pt; }
+  function L(pt, en, tr, id) { return window.__WR_LANG === "id" && id !== undefined ? id : window.__WR_LANG === "tr" && tr !== undefined ? tr : window.__WR_LANG === "en" ? en : pt; }
 
   // 0a) Scrollbars (WebView2 / WebKitGTK only). WhatsApp Web's chat list and
   //     conversation panes have no scrollbar styling of their own, so the
@@ -852,13 +852,19 @@
         timer = setTimeout(close, dl.TTL);
       };
       if (d.ok && typeof d.id === "number") {
+        if (d.canPreview) {
+          toast.appendChild(dl.button(L("Visualizar", "Preview", "Önizle", "Pratinjau"), "", function () {
+            invoke("preview_download", { id: d.id });
+            close();
+          }));
+        }
         if (d.canOpen) {
-          toast.appendChild(dl.button(L("Abrir", "Open", "Aç"), "", function () {
+          toast.appendChild(dl.button(L("Abrir", "Open", "Aç", "Buka"), "", function () {
             invoke("open_download", { id: d.id });
             close();
           }));
         }
-        toast.appendChild(dl.button(L("Mostrar na pasta", "Show in folder", "Klasörde göster"), "", function () {
+        toast.appendChild(dl.button(L("Mostrar na pasta", "Show in folder", "Klasörde göster", "Tampilkan di folder"), "", function () {
           invoke("reveal_download", { id: d.id });
           close();
         }));

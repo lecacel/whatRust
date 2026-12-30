@@ -23,6 +23,33 @@
 
 > How whatRust is built and released, step by step: [Ship a Cross-Platform Desktop App with Rust + Tauri](https://aboelmakarem.pro/playbooks/ship-desktop-app-tauri?utm_source=github&utm_medium=readme&utm_campaign=whatrust), a short playbook (English and Arabic) on CI for three systems, tag-driven releases, AppImage, Flatpak and AUR packaging, and code signing, drawn from 30 real whatRust releases.
 
+## Gregory fork additions
+
+This local fork (based on whatRust v0.7.2) adds five productivity features for
+nightly retail work on Windows, under **Settings → Productivity**:
+
+1. **Preview** — XLSX/CSV sheets (tabs, search, zoom), DOCX, PDF and ZIP
+   listings in a local window, from the download toast or a file picker.
+   Files are parsed locally; nothing is uploaded and macros never run.
+   Legacy binary `.xls` is reported as unsupported (open it in Excel).
+2. **Quick replies** — type `/` in the WhatsApp composer and pick a template
+   (`/laporan`, `/cutoff`, `/tunggu`, `/selesai` by default). Templates only
+   fill the message box, never auto-send; `{tanggal}` and `{jam}` expand to
+   the local date/time.
+3. **Reminders** — local reminders for important chats (account menu →
+   "Remind me about this chat", or manually in Settings) with a native
+   notification when due. They never send a message to anyone.
+4. **Tidy downloads** (opt-in, off by default) — files downloads into
+   date/type (and optionally account) subfolders, never overwriting.
+5. **Work mode** — tray/Settings/shortcut toggle plus an optional schedule:
+   only accounts marked as work accounts notify, privacy blur turns on, and
+   hiding to the tray locks the app (needs an app-lock password). Turning it
+   off restores the previous settings unchanged.
+
+Preview/archive parsers are ported from
+[Zeph](https://github.com/UnnamedPeople-Chin/zeph) (MIT, Copyright (c) 2026
+JizdanYr); see `LICENSE`.
+
 ## Contents
 
 - [What is whatRust?](#what-is-whatrust)

@@ -4,6 +4,7 @@ mod accountphoto;
 mod accounts;
 mod appicon;
 mod applock;
+mod archive;
 mod aumid;
 mod badge;
 mod biometric;
@@ -29,7 +30,9 @@ mod native_icon;
 mod notif_icon;
 mod notify;
 mod opener;
+mod preview;
 mod proxy;
+mod reminders;
 mod scrollbars;
 mod sessions;
 mod settings;
@@ -43,6 +46,7 @@ mod unread;
 mod update_service;
 mod updater;
 mod window;
+mod workmode;
 
 // Linux only: the capability files are the same on every OS, and a second
 // `generate_context!` clashes with the embedded Info.plist on macOS, while the
@@ -115,7 +119,9 @@ pub fn run() {
                 // autostart relaunch carrying --minimized (stay hidden in the tray).
                 // Both toggle_active and show_main defer to the lock screen when locked,
                 // so neither can bypass the app lock.
-                if args.iter().any(|a| a == "--settings") {
+                if args.iter().any(|a| a == "--work-mode") {
+                    crate::workmode::toggle(app);
+                } else if args.iter().any(|a| a == "--settings") {
                     window::open_settings_window(app);
                 } else if args.iter().any(|a| a == "--toggle") {
                     window::toggle_active(app);
@@ -187,8 +193,9 @@ pub fn run() {
                         // this won't fire — use `whatrust --toggle` via an OS shortcut.
                         if event.state() == tauri_plugin_global_shortcut::ShortcutState::Pressed {
                             let s = settings::load(app);
-                            let is_blur = settings::is_blur_shortcut(&s, shortcut);
-                            if is_blur {
+                            if settings::is_work_shortcut(&s, shortcut) {
+                                crate::workmode::toggle(app);
+                            } else if settings::is_blur_shortcut(&s, shortcut) {
                                 window::toggle_privacy_blur(app);
                             } else {
                                 window::toggle_active(app);
@@ -212,6 +219,7 @@ pub fn run() {
     builder
         .manage(accounts::UnreadMap::default())
         .manage(downloads::Downloads::default())
+        .manage(preview::PreviewState::default())
         .manage(notify::Recent::default())
         .manage(native_icon::Broker::default())
         .manage(integration::Integration::default())
@@ -278,6 +286,24 @@ pub fn run() {
             commands::unlock_password,
             commands::unlock_biometric,
             commands::reset_app_lock,
+            // Gregory fork: quick replies, reminders, work mode, preview
+            commands::quick_replies,
+            commands::create_reminder,
+            commands::add_reminder,
+            commands::list_reminders,
+            commands::delete_reminder,
+            commands::snooze_reminder,
+            commands::set_account_work,
+            commands::get_work_mode,
+            commands::set_work_mode,
+            preview::preview_download,
+            preview::pick_preview_file,
+            preview::get_preview_data,
+            preview::open_preview_external,
+            preview::reveal_preview_file,
+            preview::open_preview_link,
+            preview::extract_preview_zip,
+            preview::close_preview,
         ])
         .setup(move |app| {
             // Menu-bar-only on macOS: load settings early (the rest of setup needs them
@@ -417,6 +443,9 @@ pub fn run() {
             #[cfg(windows)]
             ui_health::start(handle);
             tray::setup(handle)?;
+            // Gregory fork: reminder scheduler + work-mode schedule watcher.
+            reminders::spawn_scheduler(handle.clone());
+            workmode::spawn_watcher(handle.clone());
             update_service::start(handle);
             memory::start(handle);
             // Let setup return before accessing tray/window APIs again. This

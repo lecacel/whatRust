@@ -34,6 +34,10 @@ pub struct Account {
     /// On by default; files written before it existed read as on.
     #[serde(default = "default_true")]
     pub notifications: bool,
+    /// Marked as a work account for work mode (Gregory fork): while work
+    /// mode is on, only work accounts notify. Off by default.
+    #[serde(default)]
+    pub work: bool,
 }
 
 fn default_true() -> bool {
@@ -61,6 +65,7 @@ impl Default for AccountsFile {
                 order: 0,
                 store_uuid: None,
                 notifications: true,
+                work: false,
             }],
             next_seq: 1,
             startup_account: None,
@@ -89,6 +94,7 @@ pub fn add(f: &mut AccountsFile, name: &str) -> Account {
         order,
         store_uuid: Some(gen_store_uuid()),
         notifications: true,
+        work: false,
     };
     f.accounts.push(acct.clone());
     acct
@@ -142,6 +148,22 @@ pub fn set_notifications(f: &mut AccountsFile, id: &str, on: bool) -> Result<(),
     };
     acct.notifications = on;
     Ok(())
+}
+
+/// Mark or unmark an account as a work account. Errors if id is unknown.
+pub fn set_work(f: &mut AccountsFile, id: &str, on: bool) -> Result<(), String> {
+    let Some(acct) = f.accounts.iter_mut().find(|a| a.id == id) else {
+        return Err(trf("Conta não encontrada: {0}", &[&id]));
+    };
+    acct.work = on;
+    Ok(())
+}
+
+/// Whether the account behind a window label is marked as a work account.
+pub fn is_work_label(f: &AccountsFile, label: &str) -> bool {
+    id_from_label(label)
+        .and_then(|id| f.accounts.iter().find(|a| a.id == id))
+        .is_some_and(|a| a.work)
 }
 
 /// Whether the account behind a window label may notify. Unknown accounts

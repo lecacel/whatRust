@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "preview-local",
+  "description": "Local IPC for the preview window: read the parsed payload and act on the previewed file.",
+  "permissions": [
+    "core:default",
+    "allow-get-preview-data",
+    "allow-open-preview-external",
+    "allow-reveal-preview-file",
+    "allow-open-preview-link",
+    "allow-extract-preview-zip",
+    "allow-close-preview"
+  ],
+  "webviews": ["preview"]
+}

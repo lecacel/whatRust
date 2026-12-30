@@ -28,6 +28,9 @@ const PAGE_COMMANDS: &[&str] = &[
     "switch_account",
     "zoom_step",
     "paste_clipboard",
+    "quick_replies",
+    "create_reminder",
+    "preview_download",
 ];
 /// Commands only the local settings window may use.
 const SETTINGS_COMMANDS: &[&str] = &[
@@ -67,6 +70,23 @@ const SETTINGS_COMMANDS: &[&str] = &[
     "open_new_issue",
     "set_activity_recording",
     "clear_activity_log",
+    "add_reminder",
+    "list_reminders",
+    "delete_reminder",
+    "snooze_reminder",
+    "set_account_work",
+    "get_work_mode",
+    "set_work_mode",
+    "pick_preview_file",
+];
+/// Commands only the local preview window may use.
+const PREVIEW_COMMANDS: &[&str] = &[
+    "get_preview_data",
+    "open_preview_external",
+    "reveal_preview_file",
+    "open_preview_link",
+    "extract_preview_zip",
+    "close_preview",
 ];
 /// Commands only the lock screen may use.
 const LOCK_COMMANDS: &[&str] = &[
@@ -253,6 +273,20 @@ fn local_windows_keep_exactly_their_own_commands() {
         assert!(
             !allowed(&app, "lock", local, cmd),
             "lock must not reach {cmd}"
+        );
+    }
+    for cmd in PREVIEW_COMMANDS {
+        assert!(
+            allowed(&app, "preview", local, cmd),
+            "preview must be allowed {cmd}"
+        );
+        assert!(
+            !allowed(&app, "settings", local, cmd),
+            "settings must not reach {cmd}"
+        );
+        assert!(
+            !allowed(&app, "wa-default", PAGE, cmd),
+            "the WhatsApp page must not reach {cmd}"
         );
     }
 }

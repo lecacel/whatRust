@@ -47,7 +47,15 @@
     "allow-test-notification",
     "allow-set-activity-recording",
     "allow-clear-activity-log",
-    "allow-open-notification-settings"
+    "allow-open-notification-settings",
+    "allow-add-reminder",
+    "allow-list-reminders",
+    "allow-delete-reminder",
+    "allow-snooze-reminder",
+    "allow-set-account-work",
+    "allow-get-work-mode",
+    "allow-set-work-mode",
+    "allow-pick-preview-file"
   ],
   "webviews": [
     "settings"

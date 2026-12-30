@@ -10,7 +10,7 @@
   </head>
   <body>
     <header class="app-header"><div><strong>Configurações</strong><span>whatRust</span></div><button id="back-to-chat" type="button" class="secondary back-button" aria-label="Voltar ao WhatsApp" title="Voltar ao WhatsApp" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5 M12 5l-7 7 7 7"/></svg><span>Voltar ao WhatsApp</span></button></header>
-    <div class="settings-layout"><nav class="settings-nav" aria-label="Configurações"><a href="#sec-contas">Contas</a><a href="#sec-notificacoes">Notificações</a><a href="#sec-aparencia">Aparência</a><a href="#sec-seguranca">Segurança</a><a href="#sec-sistema">Inicialização</a><a href="#sec-rede">Rede</a><a href="#sec-atalhos">Atalhos</a><a href="#sec-diagnostico">Diagnóstico</a><a href="#sec-problemas">Problemas</a><a class="nav-about" href="#sec-atualizacoes"><span class="nav-about-text"><span>Sobre o whatRust</span><span class="nav-version" id="nav_version"></span></span></a></nav>
+    <div class="settings-layout"><nav class="settings-nav" aria-label="Configurações"><a href="#sec-contas">Contas</a><a href="#sec-notificacoes">Notificações</a><a href="#sec-aparencia">Aparência</a><a href="#sec-seguranca">Segurança</a><a href="#sec-sistema">Inicialização</a><a href="#sec-rede">Rede</a><a href="#sec-atalhos">Atalhos</a><a href="#sec-produtividade">Produtividade</a><a href="#sec-diagnostico">Diagnóstico</a><a href="#sec-problemas">Problemas</a><a class="nav-about" href="#sec-atualizacoes"><span class="nav-about-text"><span>Sobre o whatRust</span><span class="nav-version" id="nav_version"></span></span></a></nav>
     <!-- Local preferences use familiar WhatsApp rows: titled
          groups of boxed-list rows, a title + subtitle on the left and the control
          on the right. Element ids are what main.js uses; keep them stable. -->
@@ -274,6 +274,41 @@
         </div>
         <p id="hotkey_hint" class="hotkey-hint" hidden></p>
         <p class="group-note">No Linux/Wayland, configure <code>whatrust --toggle</code> nos atalhos do sistema.</p>
+      </section>
+
+      <section class="group" id="sec-produtividade">
+        <h2 class="group-title">Produtividade</h2>
+        <div class="boxed-list">
+          <div class="row"><span class="row-text"><span class="row-title">Modo trabalho</span><span class="row-subtitle" id="work_mode_status">Desligado</span></span><button type="button" id="work_mode_toggle" class="secondary">Ligar modo trabalho</button></div>
+          <label class="row"><span class="row-text"><span class="row-title">Horário de trabalho automático</span><span class="row-subtitle">Liga o modo trabalho sozinho nestes dias e horários. Pode passar da meia-noite.</span></span><input type="checkbox" class="switch" id="work_schedule_enabled"></label>
+          <div class="row"><span class="row-text"><span class="row-title">Horário de trabalho</span></span><div class="hotkey-row"><input type="time" id="work_start" aria-label="Início do trabalho"><input type="time" id="work_end" aria-label="Fim do trabalho"></div></div>
+          <div class="row"><span class="row-text"><span class="row-title">Dias de trabalho</span><span class="row-subtitle">Segunda a domingo</span></span><div class="hotkey-row" id="work_days">
+            <label><input type="checkbox" class="work-day" value="1">Seg</label><label><input type="checkbox" class="work-day" value="2">Ter</label><label><input type="checkbox" class="work-day" value="3">Qua</label><label><input type="checkbox" class="work-day" value="4">Qui</label><label><input type="checkbox" class="work-day" value="5">Sex</label><label><input type="checkbox" class="work-day" value="6">Sáb</label><label><input type="checkbox" class="work-day" value="7">Dom</label>
+          </div></div>
+          <label class="row"><span class="row-text"><span class="row-title">Só contas de trabalho notificam</span><span class="row-subtitle">Marque a conta de trabalho no menu da conta, em Contas. Sem conta marcada, nada é silenciado.</span></span><input type="checkbox" class="switch" id="work_notify_only"></label>
+          <label class="row"><span class="row-text"><span class="row-title">Desfoque de privacidade no trabalho</span></span><input type="checkbox" class="switch" id="work_blur"></label>
+          <label class="row"><span class="row-text"><span class="row-title">Bloquear ao ocultar no trabalho</span><span class="row-subtitle">Precisa de senha de bloqueio ativa em Segurança.</span></span><input type="checkbox" class="switch" id="work_lock_on_hide"></label>
+          <label class="row"><span class="row-text"><span class="row-title">Atalho do modo trabalho</span></span><input type="checkbox" class="switch" id="work_hotkey_enabled"></label>
+          <div class="row"><span class="row-text"><span class="row-title">Atalho</span></span><div class="hotkey-row"><input type="text" id="work_hotkey" placeholder="Cmd/Ctrl+Shift+K" aria-label="Atalho do modo trabalho"><button type="button" id="record_work_hotkey" class="secondary">Gravar</button></div></div>
+          <label class="row"><span class="row-text"><span class="row-title">Downloads organizados</span><span class="row-subtitle">Arquiva cada download em subpastas, sem substituir arquivos. No Windows, a janela Salvar como é pulada.</span></span><input type="checkbox" class="switch" id="tidy_downloads"></label>
+          <label class="row"><span class="row-text"><span class="row-title">Organizar por</span></span><select id="tidy_pattern"><option value="date-type">Data e tipo</option><option value="account-date-type">Conta, data e tipo</option><option value="type">Só tipo</option><option value="date">Só data</option></select></label>
+          <div class="row"><span class="row-text"><span class="row-title">Visualizar arquivo</span><span class="row-subtitle">Excel, Word, PDF, ZIP e CSV, sem enviar o arquivo para nenhum servidor.</span></span><button type="button" id="pick_preview" class="secondary">Abrir visualização…</button></div>
+        </div>
+        <h3 class="group-title">Respostas rápidas</h3>
+        <p class="group-note">Digite / na caixa de mensagem do WhatsApp e escolha. O texto só preenche a caixa; nunca envia sozinho. Use {tanggal} para a data e {jam} para a hora.</p>
+        <div id="qr_list" class="boxed-list"></div>
+        <div class="add-row"><button type="button" id="qr_add" class="secondary">Adicionar resposta rápida</button></div>
+        <h3 class="group-title">Lembretes</h3>
+        <p class="group-note">Lembretes ficam só neste computador e não enviam mensagem para ninguém.</p>
+        <div class="boxed-list">
+          <label class="row"><span class="row-text"><span class="row-title">Conta do lembrete</span></span><select id="rem_account"></select></label>
+          <label class="row"><span class="row-text"><span class="row-title">Nome da conversa</span></span><input type="text" id="rem_chat" placeholder="Nome da conversa"></label>
+          <label class="row"><span class="row-text"><span class="row-title">Nota do lembrete</span></span><input type="text" id="rem_note" placeholder="Nota (opcional)"></label>
+          <label class="row"><span class="row-text"><span class="row-title">Quando lembrar</span></span><input type="datetime-local" id="rem_when"></label>
+        </div>
+        <div class="add-row"><button type="button" id="rem_add" class="secondary">Adicionar lembrete</button></div>
+        <div id="rem_list" class="boxed-list"></div>
+        <p id="prod_note" class="group-note" role="status" aria-live="polite"></p>
       </section>
 
       <section class="group" id="sec-seguranca">

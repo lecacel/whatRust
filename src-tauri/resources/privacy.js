@@ -30,7 +30,8 @@
       avatars: { on: false, amt: 8 }, names: { on: false, amt: 8 }
     }
   };
-  var cfg = load(), idleTimer = 0, styleEl, panel, panelRoot, syncs = [];
+  var cfg = load(), idleTimer = 0, styleEl, panel, panelRoot, syncs = [], workBlur = !!window.__whatrustWorkBlur;
+  function blurOn() { return cfg.on || workBlur; }
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function merge(base, over) {
@@ -65,7 +66,7 @@
     var root = document.documentElement;
     if (!styleEl) { styleEl = document.createElement("style"); styleEl.id = STYLE_ID; (document.head || root).appendChild(styleEl); }
     styleEl.textContent = css();
-    root.setAttribute("data-wr-privacy", cfg.on ? "on" : "off");
+    root.setAttribute("data-wr-privacy", blurOn() ? "on" : "off");
     armIdle(); save();
   }
 
@@ -149,13 +150,17 @@
 
   window.__whatrustPrivacy = {
     toggle: function () { cfg.on = !cfg.on; apply(); syncs.forEach(function (f) { f(); }); },
+    // Work-mode overlay (Gregory fork): forces the blur on without touching
+    // the user's saved cfg.on, so turning work mode off restores it exactly.
+    setWorkBlur: function (on) { workBlur = !!on; apply(); },
+    workBlur: function () { return workBlur; },
     panel: togglePanel,
     // Native notifications (bridge.js) go through here first. While the blur is
     // on they must not leak what the page hides: the sender name, the message
     // and the sender's photo follow the matching groups.
     mask: function (title, options) {
       options = options || {};
-      if (!cfg.on || !cfg.notif) return { title: title, options: options };
+      if (!blurOn() || !cfg.notif) return { title: title, options: options };
       var o = {};
       Object.keys(options).forEach(function (k) { o[k] = options[k]; });
       var hideText = cfg.g.chat.on || cfg.g.preview.on;
