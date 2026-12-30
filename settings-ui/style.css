@@ -190,3 +190,9 @@ select option { background: var(--bg); color: var(--fg); }
 .issues-form { margin-top: 20px; padding: 16px 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
 .issue-field { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
 .issue-field textarea { width: 100%; resize: vertical; border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; background: transparent; color: inherit; font: inherit; }
+
+/* Work days checkboxes must not inherit the wide hotkey input width,
+   which squeezed the row label into one letter per line. */
+#work_days { align-items: center; }
+#work_days label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+#work_days input { width: auto; min-width: 0; }
