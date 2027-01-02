@@ -253,6 +253,7 @@ pub fn run() {
             commands::reveal_download,
             commands::switcher_accounts,
             commands::switch_account,
+            commands::remind_current_chat,
             commands::zoom_step,
             clipboard::paste_clipboard,
             commands::get_settings,

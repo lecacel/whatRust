@@ -84,6 +84,8 @@ pub struct BridgeState {
     pub notification_epoch: u64,
     pub notifications_locked: bool,
     pub windows: bool,
+    /// Account tabs on: the tab bar replaces the in-page controls.
+    pub account_tabs: bool,
 }
 fn bridge_state(app: &AppHandle, label: &str) -> BridgeState {
     BridgeState {
@@ -97,6 +99,7 @@ fn bridge_state(app: &AppHandle, label: &str) -> BridgeState {
         notification_epoch: app.state::<notify::Recent>().epoch(),
         notifications_locked: !crate::lock::is_unlocked(app),
         windows: cfg!(windows),
+        account_tabs: crate::sessions::account_tabs(),
     }
 }
 #[tauri::command]

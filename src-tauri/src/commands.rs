@@ -979,6 +979,23 @@ pub async fn switch_account(
     Ok(())
 }
 
+/// Tab bar reminder button (Marcel fork): ask the active account page to
+/// open its reminder prompt for the open chat.
+#[tauri::command]
+pub fn remind_current_chat(window: tauri::Webview, app: tauri::AppHandle) -> Result<(), String> {
+    if is_remote(&window) {
+        return Err("forbidden".into());
+    }
+    lock::require_unlocked(&app)?;
+    let label = crate::sessions::selected(&app, "main")
+        .ok_or_else(|| tr("Conta não encontrada").into_owned())?;
+    let view = app
+        .get_webview(&label)
+        .ok_or_else(|| tr("Conta não encontrada").into_owned())?;
+    view.eval("window.__wrRemindChat && window.__wrRemindChat()")
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub fn list_accounts(
     window: tauri::Webview,

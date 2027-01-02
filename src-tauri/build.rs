@@ -29,6 +29,7 @@ fn main() {
             "reveal_download",
             "switcher_accounts",
             "switch_account",
+            "remind_current_chat",
             "zoom_step",
             "paste_clipboard",
             "quick_replies",

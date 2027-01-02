@@ -50,6 +50,8 @@ function drawTabs(list,current){
   tabs.appendChild(add);
   tabs.hidden=!tabsOn;
   picker.hidden=tabsOn;
+  document.getElementById("logo").hidden=tabsOn;
+  document.getElementById("remind").hidden=!tabsOn;
 }
 window.refresh=async(currentId,tabsFlag)=>{
   if(currentId!==undefined)activeId=currentId;
@@ -68,6 +70,7 @@ window.refresh=async(currentId,tabsFlag)=>{
   }catch{}finally{busy=false;}
 };
 document.getElementById("settings").onclick=()=>invoke("open_app_panel");
+document.getElementById("remind").onclick=()=>invoke("remind_current_chat").catch(()=>{});
 // The logo opens the same account menu as the switcher next to it (issue #128).
 document.getElementById("logo").onclick=()=>{select.focus();try{select.showPicker();}catch{}};
 select.onchange=()=>{fitSelectedName();invoke("open_account",{id:select.value}).catch(()=>refresh());};

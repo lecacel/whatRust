@@ -5,6 +5,8 @@
     "shell-*"
   ],
   "permissions": [
+    "allow-get-settings",
+    "allow-remind-current-chat",
     "allow-list-accounts",
     "allow-open-account",
     "allow-open-app-panel",
