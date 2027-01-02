@@ -24,6 +24,18 @@ static ENABLED: AtomicBool = AtomicBool::new(cfg!(windows));
 /// cannot change during a run.
 static NO_OVERLAYS: AtomicBool = AtomicBool::new(false);
 
+/// Account tabs (Marcel fork): keep the shell top bar visible with one tab
+/// per account. Set from settings at startup and on every settings save.
+static ACCOUNT_TABS: AtomicBool = AtomicBool::new(true);
+
+pub fn set_account_tabs(on: bool) {
+    ACCOUNT_TABS.store(on, Ordering::Relaxed);
+}
+
+pub fn account_tabs() -> bool {
+    ACCOUNT_TABS.load(Ordering::Relaxed)
+}
+
 /// Start on the profile picker (the shell page's account cards) instead of
 /// opening the startup account (issue #102). Consumed by the first
 /// `open_account` call of the run.
@@ -38,7 +50,9 @@ pub fn request_startup_picker(on: bool) {
 /// Settings, so the bar is there from the start instead of waiting for a
 /// controls report that settles seconds after the chat list loads (#129).
 fn needs_top_bar(app: &AppHandle, label: &str) -> bool {
-    NO_OVERLAYS.load(Ordering::Relaxed) || crate::lock::guard(&state(app).fallback).contains(label)
+    account_tabs()
+        || NO_OVERLAYS.load(Ordering::Relaxed)
+        || crate::lock::guard(&state(app).fallback).contains(label)
 }
 
 /// Windows always uses the single window. Elsewhere it is the value chosen by
@@ -52,6 +66,7 @@ pub fn enabled() -> bool {
 /// accounts, so it keeps the one-account-per-window path.
 pub fn init_mode(s: &crate::settings::Settings) {
     NO_OVERLAYS.store(!s.page_overlays, Ordering::Relaxed);
+    set_account_tabs(s.account_tabs);
     if cfg!(windows) {
         return;
     }

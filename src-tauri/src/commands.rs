@@ -905,6 +905,8 @@ fn account_views(app: &tauri::AppHandle) -> Vec<AccountView> {
 /// read display data and request focusing one configured account.
 #[derive(Debug, Clone, Serialize)]
 pub struct SwitcherAccount {
+    /// The account this page belongs to (for Ctrl+Tab cycling).
+    pub current: bool,
     pub id: String,
     pub name: String,
     pub unread: u32,
@@ -920,6 +922,7 @@ pub fn switcher_accounts(
     Ok(account_views(&app)
         .into_iter()
         .map(|account| SwitcherAccount {
+            current: accounts::id_from_label(window.label()) == Some(account.id.as_str()),
             id: account.id,
             name: account.name,
             unread: account.unread,

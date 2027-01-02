@@ -118,7 +118,8 @@ pub fn broadcast(app: &AppHandle) {
             let current = crate::sessions::selected(app, v.window().label())
                 .and_then(|label| accounts::id_from_label(&label).map(str::to_owned));
             if let Ok(json) = serde_json::to_string(&current) {
-                let _ = v.eval(format!("window.refresh && window.refresh({json})"));
+                let tabs = crate::sessions::account_tabs();
+                let _ = v.eval(format!("window.refresh && window.refresh({json}, {tabs})"));
             }
         }
     }

@@ -25,6 +25,10 @@ pub fn default_quick_replies() -> Vec<QuickReply> {
     .collect()
 }
 
+fn default_account_tabs() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -68,6 +72,11 @@ pub struct Settings {
     /// Windows always uses a single window. Menu-bar-only mode wins if both
     /// are on.
     pub single_window: bool,
+    /// Account tabs (Marcel fork): a tab bar above the chat in the single
+    /// window, one tab per account with its unread badge, for one-click
+    /// switching. On by default; turning it off restores the account picker.
+    #[serde(default = "default_account_tabs")]
+    pub account_tabs: bool,
     /// macOS only: hide the Dock icon but keep the normal main window. The
     /// menu bar icon is forced on, since it becomes the way back to the app.
     pub hide_dock_icon: bool,
@@ -191,6 +200,7 @@ impl Default for Settings {
             suppress_web_notification_sounds: false,
             menubar_only: false,
             single_window: false,
+            account_tabs: true,
             hide_dock_icon: false,
             zoom: 1.0,
             menu_bar_icon: true,
@@ -588,6 +598,10 @@ pub fn apply(app: &AppHandle, s: &Settings) -> Option<String> {
     // Work mode overlay (Gregory fork): blur/sound/tray follow the effective
     // state whenever settings change. apply_effects reads settings fresh.
     crate::workmode::apply_effects(app);
+    // Account tabs (Marcel fork): the shell top bar appears/disappears live.
+    crate::sessions::set_account_tabs(s.account_tabs);
+    crate::sessions::layout(app, "main");
+    crate::integration::broadcast(app);
     crate::appicon::apply(app, s.custom_icon, false);
     crate::decorations::apply_all(app, &s.title_bar);
     crate::theme::apply(app, &s.theme);
@@ -767,6 +781,15 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn account_tabs_default_on_and_round_trips() {
+        assert!(Settings::default().account_tabs);
+        let old: Settings = serde_json::from_str("{}").unwrap();
+        assert!(old.account_tabs);
+        let off: Settings = serde_json::from_str(r#"{"account_tabs":false}"#).unwrap();
+        assert!(!off.account_tabs);
+    }
+
     fn page_overlays_default_on_and_round_trips() {
         let s: Settings = serde_json::from_str(r#"{"notifications":false}"#).unwrap();
         assert!(s.page_overlays);

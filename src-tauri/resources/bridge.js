@@ -113,6 +113,21 @@
       if (Array.isArray(list) && list.length > 1 && list[i]) invoke("switch_account", { id: list[i].id });
     });
   }, true);
+  // Ctrl+Tab / Ctrl+Shift+Tab cycles accounts like browser tabs (Marcel fork).
+  window.addEventListener("keydown", function (e) {
+    if (e.defaultPrevented || e.isComposing || e.altKey) return;
+    if (!(IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return;
+    if (e.key !== "Tab") return;
+    e.preventDefault();
+    e.stopPropagation();
+    var back = e.shiftKey;
+    invoke("switcher_accounts").then(function (list) {
+      if (!Array.isArray(list) || list.length < 2) return;
+      var i = list.findIndex(function (a) { return a.current; });
+      var next = list[(i + (back ? -1 : 1) + list.length) % list.length];
+      if (next) invoke("switch_account", { id: next.id });
+    });
+  }, true);
   // A wheel notch, or a trackpad pinch (a burst of ctrl+wheel events), moves one
   // level: deltas accumulate to a threshold, then a short cooldown swallows the
   // rest of the burst.
